@@ -8,15 +8,19 @@ const $ = sel => document.querySelector(sel);
 const HABIT_EMOJIS = ["💧", "🏃", "📚", "🧘", "🥗", "💤", "✍️", "🎸", "🚶", "💪", "🎯", "🍎", "🧹", "💻", "💊", "🙏", "🪥", "☀️", "🧠", "💶"];
 const HABIT_COLORS = ["#e11d48", "#4f6df5", "#10b981", "#f59e0b", "#8b5cf6", "#ec4899", "#14b8a6", "#f97316"];
 const WD_SHORT = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
+const MONTHS_GEN = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
+const MONTHS_NOM = ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"];
 const PRESETS = [
   { emoji: "💧", color: "#4f6df5", name: "Пить воду", sched: "daily" },
   { emoji: "🏃", color: "#10b981", name: "Зарядка", sched: "daily" },
   { emoji: "📚", color: "#f59e0b", name: "Читать 20 минут", sched: "daily" },
   { emoji: "🚶", color: "#8b5cf6", name: "Прогулка", sched: "times", times: 3 },
+  { emoji: "💤", color: "#ec4899", name: "Сон по режиму", sched: "perday", perDay: 1 },
 ];
 
 let state = { habits: [], checks: {} };
 let histRange = "week";
+let histOffset = 0;
 let editor = null;
 let noteCtx = null;
 
@@ -29,11 +33,35 @@ function parseISO(s) { const [y, m, d] = s.split("-").map(Number); return new Da
 function addDays(iso, n) { const d = parseISO(iso); d.setDate(d.getDate() + n); return dISO(d); }
 function weekdayMon(iso) { const wd = parseISO(iso).getDay(); return wd === 0 ? 7 : wd; }
 function mondayOf(iso) { return addDays(iso, 1 - weekdayMon(iso)); }
+function monthFirstISO(baseISO, back) {
+  const d = parseISO(baseISO);
+  return dISO(new Date(d.getFullYear(), d.getMonth() + back, 1));
+}
+function monthLastISO(firstISO) {
+  const d = parseISO(firstISO);
+  return dISO(new Date(d.getFullYear(), d.getMonth() + 1, 0));
+}
+function monthPadCount(firstISO) { return weekdayMon(firstISO) - 1; }
+function monthTitle(firstISO) {
+  const d = parseISO(firstISO);
+  return MONTHS_NOM[d.getMonth()] + " " + d.getFullYear();
+}
+function weekTitle(aISO, bISO) {
+  const a = parseISO(aISO), b = parseISO(bISO);
+  const y = b.getFullYear();
+  if (aISO === bISO) return a.getDate() + " " + MONTHS_GEN[a.getMonth()] + " " + y;
+  if (a.getMonth() === b.getMonth()) return a.getDate() + "–" + b.getDate() + " " + MONTHS_GEN[b.getMonth()] + " " + y;
+  return a.getDate() + " " + MONTHS_GEN[a.getMonth()] + " – " + b.getDate() + " " + MONTHS_GEN[b.getMonth()] + " " + y;
+}
+function timesPerDayLabel(n) {
+  const m10 = n % 10, m100 = n % 100;
+  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return n + " раза в день";
+  return n + " раз в день";
+}
 function humanDate(iso) {
   const d = parseISO(iso);
-  const months = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
   const wdNames = ["воскресенье", "понедельник", "вторник", "среда", "четверг", "пятница", "суббота"];
-  return wdNames[d.getDay()] + ", " + d.getDate() + " " + months[d.getMonth()];
+  return wdNames[d.getDay()] + ", " + d.getDate() + " " + MONTHS_GEN[d.getMonth()];
 }
 function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -49,6 +77,7 @@ function load() {
       if (p && Array.isArray(p.habits)) {
         state.habits = p.habits;
         state.checks = p.checks && typeof p.checks === "object" ? p.checks : {};
+        state.notified = p.notified && typeof p.notified === "object" ? p.notified : {};
       }
     }
   } catch (e) { /* ignore */ }
@@ -79,18 +108,37 @@ function toggleTheme() {
 
 function habitById(id) { return state.habits.find(h => h.id === id); }
 
+function perDayTarget(h) { return Math.max(1, h.perDay || 1); }
+
+function dayProgress(h, iso) {
+  const rec = state.checks[h.id] && state.checks[h.id][iso];
+  const n = rec ? (rec.count || (rec.done ? perDayTarget(h) : 0)) : 0;
+  return Math.min(perDayTarget(h), n);
+}
+
 function isScheduled(h, iso) {
   if (h.sched === "days") return Array.isArray(h.days) && h.days.includes(weekdayMon(iso));
   return true;
 }
 
 function isDone(h, iso) {
+  if (h.sched === "perday") return dayProgress(h, iso) >= perDayTarget(h);
   const rec = state.checks[h.id] && state.checks[h.id][iso];
   return !!(rec && rec.done);
 }
 
 function toggleCheck(h, iso) {
   if (!state.checks[h.id]) state.checks[h.id] = {};
+  if (h.sched === "perday") {
+    const cur = dayProgress(h, iso);
+    const target = perDayTarget(h);
+    const next = cur >= target ? 0 : cur + 1;
+    if (!state.checks[h.id][iso]) state.checks[h.id][iso] = { done: false, note: "", count: 0 };
+    state.checks[h.id][iso].count = next;
+    state.checks[h.id][iso].done = next >= target;
+    save();
+    return;
+  }
   const rec = state.checks[h.id][iso];
   if (rec && rec.done) {
     rec.done = false;
@@ -160,6 +208,7 @@ function bestStreak(h) {
 function schedLabel(h) {
   if (h.sched === "daily") return "каждый день";
   if (h.sched === "days") return (h.days || []).map(d => WD_SHORT[d - 1]).join(", ") || "дни не выбраны";
+  if (h.sched === "perday") return timesPerDayLabel(perDayTarget(h));
   return (h.times || 1) + " раз в неделю";
 }
 
@@ -171,9 +220,9 @@ function done30(h) {
     if (h.sched === "times") {
       sched = (h.times || 1) / 7 * 30;
       if (isDone(h, iso)) done++;
-    } else if (isScheduled(h, iso)) {
-      sched++;
-      if (isDone(h, iso)) done++;
+    } else {
+      sched += perDayTarget(h);
+      done += dayProgress(h, iso);
     }
   }
   return sched > 0 ? Math.min(100, Math.round(done / sched * 100)) : 0;
@@ -197,7 +246,6 @@ function renderToday() {
     if (doneToday) done++;
     rows.push({ h, scheduled, doneToday });
   }
-
   const pct = due ? Math.round(done / due * 100) : 0;
   $("#dayRing").style.setProperty("--p", pct);
   $("#ringNum").textContent = done + "/" + due;
@@ -250,6 +298,7 @@ function renderToday() {
             ${streak > 0 ? `<span class="flame">🔥 ${streak}</span>` : `<span>${schedLabel(h)}</span>`}
             ${streak > 0 ? `<span>${schedLabel(h)}</span>` : ""}
             ${h.sched === "times" ? `<span>на неделе ${weekCount(h, mondayOf(today))}/${h.times || 1}</span>` : ""}
+            ${h.sched === "perday" ? `<span>сегодня ${dayProgress(h, today)} из ${perDayTarget(h)}</span>` : ""}
             ${!scheduled ? "<span>сегодня не по плану</span>" : ""}
           </div>
           ${note ? `<div class="habit-row__note">📝 ${escapeHtml(note)}</div>` : ""}
@@ -381,27 +430,43 @@ function renderHistory() {
   }
 
   const days = histRange === "week"
-    ? (() => { const mon = mondayOf(today); return Array.from({ length: 7 }, (_, i) => addDays(mon, i)); })()
+    ? (() => { const mon = addDays(mondayOf(today), histOffset * 7); return Array.from({ length: 7 }, (_, i) => addDays(mon, i)); })()
     : (() => {
-        const d = parseISO(today);
-        const first = dISO(new Date(d.getFullYear(), d.getMonth(), 1));
-        const last = dISO(new Date(d.getFullYear(), d.getMonth() + 1, 0));
+        const first = monthFirstISO(today, histOffset);
+        const last = monthLastISO(first);
         const out = [];
         for (let iso = first; iso <= last; iso = addDays(iso, 1)) out.push(iso);
         return out;
       })();
 
-  body.innerHTML = habits.map(h => {
-    const cells = days.map(iso => {
+  const navTitle = histRange === "week"
+    ? weekTitle(days[0], days[6])
+    : monthTitle(days[0]);
+  const nav = `
+    <div class="hist-nav">
+      <button type="button" class="hist-nav__btn" id="histPrev" aria-label="Назад">‹</button>
+      <span class="hist-nav__title">${navTitle}</span>
+      <button type="button" class="hist-nav__btn" id="histNext" aria-label="Вперёд" ${histOffset >= 0 ? "disabled" : ""}>›</button>
+    </div>
+  `;
+
+  body.innerHTML = nav + habits.map(h => {
+    const pad = histRange === "month" ? monthPadCount(days[0]) : 0;
+    const cells = (histRange === "month" ? Array.from({ length: pad }, () => `<div class="day-cell day-cell--pad"></div>`).join("") : "") +
+      days.map(iso => {
       const cls = ["day-cell"];
       if (isDone(h, iso)) cls.push("is-done");
       else if (iso < today && h.sched !== "times" && isScheduled(h, iso)) cls.push("is-miss");
       if (iso === today) cls.push("is-today");
-      return `<div class="${cls.join(" ")}" title="${iso}">${parseISO(iso).getDate()}</div>`;
+      const badge = h.sched === "perday" && perDayTarget(h) > 1
+        ? (isDone(h, iso) ? "✓" : String(dayProgress(h, iso)))
+        : "";
+      const inner = badge && dayProgress(h, iso) > 0
+        ? `<span class="day-cell__frac">${badge}</span>`
+        : "";
+      return `<div class="${cls.join(" ")}" title="${iso}">${inner || parseISO(iso).getDate()}</div>`;
     }).join("");
-    const wdRow = histRange === "week"
-      ? `<div class="weekdays">${WD_SHORT.map(w => `<div class="wd">${w}</div>`).join("")}</div>`
-      : `<div class="weekdays">${Array.from({ length: parseISO(days[0]).getDay() === 0 ? 7 : parseISO(days[0]).getDay() - 1 }, () => `<div class="wd"></div>`).join("")}</div>`;
+    const wdRow = `<div class="weekdays">${WD_SHORT.map(w => `<div class="wd">${w}</div>`).join("")}</div>`;
     const stats = `
       <div class="stat-row">
         <span class="stat-pill">🔥 серия <b>${currentStreak(h, today)}</b></span>
@@ -422,6 +487,9 @@ function renderHistory() {
       </div>
     `;
   }).join("");
+
+  $("#histPrev").addEventListener("click", () => { histOffset--; renderHistory(); });
+  $("#histNext").addEventListener("click", () => { if (histOffset < 0) { histOffset++; renderHistory(); } });
 }
 
 function totalDone(h) {
@@ -435,14 +503,17 @@ function openEditor(h) {
   editor = h ? JSON.parse(JSON.stringify(h)) : {
     id: "h" + Date.now(),
     name: "", emoji: HABIT_EMOJIS[0], color: HABIT_COLORS[0],
-    sched: "daily", days: [], times: 3,
+    sched: "daily", days: [], times: 3, perDay: 3,
     archived: false, createdAt: todayISO(),
   };
   $("#habitSheetTitle").textContent = h ? "Изменить привычку" : "Новая привычка";
   $("#habitName").value = editor.name;
   renderEmojiGrid();
   renderColorRow();
+  renderPerDayChips();
   syncEditorChips();
+  $("#remindTime").value = editor.reminder || "21:00";
+  $("#notifyBtn").classList.toggle("hidden", notifyPermission() !== "default");
   $("#habitDelete").classList.toggle("hidden", !h);
   $("#sheetBack").classList.remove("hidden");
   $("#habitSheet").classList.remove("hidden");
@@ -479,11 +550,24 @@ function renderColorRow() {
   });
 }
 
+function renderPerDayChips() {
+  $("#perDayChips").innerHTML = [1, 2, 3, 4, 5, 6, 8].map(n => `
+    <button type="button" class="chip${n === editor.perDay ? " is-active" : ""}" data-perday="${n}">${n}</button>
+  `).join("");
+  $("#perDayChips").querySelectorAll("[data-perday]").forEach(chip => {
+    chip.addEventListener("click", () => {
+      editor.perDay = Number(chip.dataset.perday);
+      renderPerDayChips();
+    });
+  });
+}
+
 function syncEditorChips() {
   document.querySelectorAll("#schedChips .chip").forEach(ch =>
     ch.classList.toggle("is-active", ch.dataset.sched === editor.sched));
   $("#daysField").classList.toggle("hidden", editor.sched !== "days");
   $("#timesField").classList.toggle("hidden", editor.sched !== "times");
+  $("#perDayField").classList.toggle("hidden", editor.sched !== "perday");
   document.querySelectorAll("#daysChips .chip").forEach(ch =>
     ch.classList.toggle("is-active", (editor.days || []).includes(Number(ch.dataset.day))));
   document.querySelectorAll("#timesChips .chip").forEach(ch =>
@@ -494,6 +578,12 @@ function saveEditor() {
   const name = $("#habitName").value.trim();
   if (!name) { toast("Введите название"); return; }
   if (editor.sched === "days" && !(editor.days || []).length) { toast("Выберите хотя бы один день"); return; }
+  if (editor.sched === "perday") {
+    editor.perDay = Math.min(12, Math.max(1, editor.perDay || 1));
+    editor.reminder = ($("#remindTime").value || "") || null;
+  } else {
+    editor.reminder = null;
+  }
   editor.name = name;
   editor.createdAt = editor.createdAt || todayISO();
   const idx = state.habits.findIndex(x => x.id === editor.id);
@@ -502,6 +592,7 @@ function saveEditor() {
   save();
   closeEditor();
   renderAll();
+  checkReminders();
   toast(idx >= 0 ? "Обновлено" : "Добавлено: " + name);
 }
 
@@ -514,11 +605,81 @@ function addHabit(preset) {
     sched: preset.sched,
     days: [],
     times: preset.times || 3,
+    perDay: preset.perDay || 3,
+    reminder: preset.reminder || null,
     archived: false,
     createdAt: todayISO(),
   });
   save();
   renderAll();
+}
+
+/* ---------- напоминания ---------- */
+
+function notifyPermission() {
+  try { return ("Notification" in window) ? Notification.permission : "unsupported"; } catch (e) { return "unsupported"; }
+}
+
+function askNotifyPermission() {
+  if (!("Notification" in window)) { toast("Уведомления не поддерживаются этим браузером"); return; }
+  Notification.requestPermission().then(p => {
+    toast(p === "granted" ? "Напоминания включены" : p === "denied" ? "Уведомления запрещены в настройках браузера" : "Запрос отправлен ещё раз при следующем сохранении");
+    renderHabits();
+  }).catch(() => {});
+}
+
+function sendNotify(h, text) {
+  try {
+    if (notifyPermission() !== "granted") return;
+    const n = new Notification(h.emoji + " " + h.name, { body: text, tag: "habit-" + h.id, renotify: true });
+    n.onclick = () => { try { n.close(); window.focus(); } catch (e) { /* ignore */ } };
+  } catch (e) { /* ignore */ }
+}
+
+function remindText(h) {
+  if (h.sched === "perday") {
+    const left = perDayTarget(h) - dayProgress(h, todayISO());
+    return left > 0 ? "Осталось " + timesPerDayLabelLeft(left) : "День закрыт — так держать!";
+  }
+  return isDone(h, todayISO()) ? "День уже закрыт — так держать!" : "Пора выполнить: " + schedLabel(h);
+}
+
+function timesPerDayLabelLeft(n) {
+  const m10 = n % 10, m100 = n % 100;
+  if (m10 === 1 && m100 !== 11) return n + " повтор";
+  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return n + " повтора";
+  return n + " повторов";
+}
+
+function checkReminders() {
+  const now = new Date();
+  const hhmm = pad2(now.getHours()) + ":" + pad2(now.getMinutes());
+  const today = todayISO();
+  let fired = false;
+  for (const h of activeHabits()) {
+    if (h.sched !== "perday" || !h.reminder) continue;
+    if (h.reminder > hhmm) continue;
+    const key = h.id + "@" + today + "@" + h.reminder;
+    if (state.notified && state.notified[key]) continue;
+    if (isDone(h, today)) continue;
+    if (!state.notified) state.notified = {};
+    state.notified[key] = 1;
+    fired = true;
+    sendNotify(h, remindText(h));
+  }
+  if (fired) {
+    const cutoff = addDays(today, -2);
+    Object.keys(state.notified).forEach(k => {
+      const d = k.split("@")[1];
+      if (d < cutoff) delete state.notified[k];
+    });
+    save();
+  }
+}
+
+function startReminderLoop() {
+  checkReminders();
+  setInterval(checkReminders, 60 * 1000);
 }
 
 /* ---------- заметки ---------- */
@@ -650,6 +811,8 @@ function initEvents() {
     });
   });
 
+  $("#notifyBtn").addEventListener("click", askNotifyPermission);
+
   $("#habitCancel").addEventListener("click", closeEditor);
   $("#habitSave").addEventListener("click", saveEditor);
   $("#habitDelete").addEventListener("click", () => {
@@ -700,6 +863,7 @@ safeStart("load", load);
 safeStart("events", initEvents);
 safeStart("render", renderAll);
 $("#todayDate").textContent = humanDate(todayISO());
+safeStart("reminders", startReminderLoop);
 
 if ("serviceWorker" in navigator && location.protocol === "https:") {
   navigator.serviceWorker.register("sw.js").catch(() => {});

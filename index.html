@@ -279,6 +279,41 @@ main {
 .day-cell.is-done { background: var(--green); color: #fff; font-weight: 700; }
 .day-cell.is-miss { background: var(--crimson-soft); color: var(--crimson); }
 .day-cell.is-today { outline: 2px solid var(--accent); outline-offset: 1px; }
+.day-cell--pad { background: transparent; }
+.day-cell__frac {
+  font-size: 0.6rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.hist-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 8px 12px;
+  margin-bottom: 12px;
+}
+.hist-nav__btn {
+  width: 38px;
+  height: 38px;
+  border: 1.5px solid var(--border);
+  border-radius: 11px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 1.2rem;
+  line-height: 1;
+}
+.hist-nav__btn:disabled { opacity: 0.35; }
+.hist-nav__title {
+  font-size: 0.95rem;
+  font-weight: 750;
+  text-align: center;
+  flex: 1;
+}
 
 .stat-row {
   display: flex;
@@ -395,7 +430,7 @@ main {
 .sheet h3 { font-size: 1.1rem; font-weight: 800; margin-bottom: 12px; }
 .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
 .field > span { font-size: 0.78rem; color: var(--text-2); font-weight: 550; }
-.field input[type="text"] {
+.field input[type="text"], .field input[type="time"] {
   border: 1.5px solid var(--border);
   background: var(--surface);
   border-radius: 12px;
@@ -405,7 +440,7 @@ main {
   outline: none;
   width: 100%;
 }
-.field input[type="text"]:focus { border-color: var(--accent); }
+.field input[type="text"]:focus, .field input[type="time"]:focus { border-color: var(--accent); }
 .emoji-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; }
 .emoji-cell {
   aspect-ratio: 1;
@@ -590,8 +625,18 @@ textarea.note-area:focus { border-color: var(--accent); }
       <button type="button" class="chip is-active" data-sched="daily">Каждый день</button>
       <button type="button" class="chip" data-sched="days">По дням</button>
       <button type="button" class="chip" data-sched="times">N раз в неделю</button>
+      <button type="button" class="chip" data-sched="perday">N раз в день</button>
     </div>
   </div>
+  <div class="field hidden" id="perDayField">
+    <span>Сколько раз в день</span>
+    <div class="chips" id="perDayChips"></div>
+  </div>
+  <div class="field hidden" id="remindField">
+    <span>Напоминание (уведомление придёт после этого времени, пока день не закрыт)</span>
+    <input type="time" id="remindTime" value="21:00">
+  </div>
+  <button type="button" class="btn btn--ghost hidden" id="notifyBtn">Разрешить уведомления</button>
   <div class="field hidden" id="daysField">
     <span>Дни недели</span>
     <div class="chips" id="daysChips">
