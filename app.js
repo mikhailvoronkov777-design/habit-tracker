@@ -769,6 +769,7 @@ function initEvents() {
       document.querySelectorAll(".screen").forEach(s => s.classList.remove("is-visible"));
       $("#screen-" + tab.dataset.screen).classList.add("is-visible");
       $("#addBtn").classList.toggle("hidden", tab.dataset.screen === "history");
+      if (tab.dataset.screen === "history") renderHistory();
     });
   });
 
