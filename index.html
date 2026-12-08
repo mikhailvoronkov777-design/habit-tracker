@@ -69,6 +69,17 @@ input, textarea, select { font-family: inherit; }
   font-weight: 800;
   letter-spacing: -0.02em;
 }
+.brand {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  transition: transform 0.15s ease;
+}
+.brand:hover { transform: scale(1.08); }
+.brand:active { transform: scale(0.94); }
 .topbar__date {
   font-size: 0.78rem;
   color: var(--text-2);
@@ -532,6 +543,19 @@ textarea.note-area:focus { border-color: var(--accent); }
 <body>
 
 <header class="topbar">
+  <a class="brand" href="../cel-hub/index.html" aria-label="ЦЕЛЬ — в хаб" title="В хаб ЦЕЛЬ">
+    <svg viewBox="0 0 100 100" width="30" height="30" aria-hidden="true">
+      <defs>
+        <linearGradient id="gBrandH" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="#FF2D78"/>
+          <stop offset="1" stop-color="#A24DFF"/>
+        </linearGradient>
+      </defs>
+      <circle cx="50" cy="50" r="42" fill="none" stroke="url(#gBrandH)" stroke-width="9"/>
+      <circle cx="50" cy="50" r="16" fill="url(#gBrandH)"/>
+      <rect x="66" y="16" width="28" height="10" rx="5" fill="#F2EFFF" transform="rotate(45 80 21)"/>
+    </svg>
+  </a>
   <div class="topbar__titles">
     <h1>Привычки</h1>
     <p class="topbar__date" id="todayDate"></p>
