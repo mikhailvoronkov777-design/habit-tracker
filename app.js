@@ -94,7 +94,7 @@ function save() {
 function initTheme() {
   let t = null;
   try { t = localStorage.getItem(THEME_KEY); } catch (e) { /* ignore */ }
-  if (!t) t = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  if (!t) t = "dark";
   document.documentElement.dataset.theme = t;
 }
 
